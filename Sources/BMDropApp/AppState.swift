@@ -163,6 +163,7 @@ public final class AppState {
         startListeningForExternalChanges()
         startLocalAPIServer()
         checkBrowserExtensionAtLaunch()
+        backfillMissingYouTubeDurations()
     }
 
     private func startLocalAPIServer() {
@@ -1271,6 +1272,43 @@ public final class AppState {
         } catch {
             errorMessage = error.localizedDescription
             return false
+        }
+    }
+
+    /// Récupère silencieusement la durée des vidéos YouTube existantes qui n'en ont pas encore.
+    private func backfillMissingYouTubeDurations() {
+        let candidates: [(id: String, videoID: String)] = ((try? database.fetchBookmarks(
+            selection: .all,
+            searchQuery: "",
+            sortOrder: .newestFirst
+        )) ?? []).compactMap { bm in
+            guard bm.durationSeconds == nil,
+                  bm.isYouTube,
+                  let vid = MetadataFetcher.extractYouTubeVideoID(from: bm.url) else {
+                return nil
+            }
+            return (bm.id, vid)
+        }
+        guard !candidates.isEmpty else { return }
+
+        let fetcher = self.metadataFetcher
+        let db = self.database
+        Task.detached(priority: .utility) {
+            var updatedAny = false
+            for (bmId, videoID) in candidates {
+                if let dur = await fetcher.fetchYouTubeDurationSeconds(videoID: videoID), dur > 0 {
+                    if var latest = try? db.fetchBookmark(id: bmId), latest.durationSeconds == nil {
+                        latest.durationSeconds = dur
+                        _ = try? db.saveBookmark(latest)
+                        updatedAny = true
+                    }
+                }
+            }
+            if updatedAny {
+                await MainActor.run { [weak self] in
+                    self?.reloadAll()
+                }
+            }
         }
     }
 

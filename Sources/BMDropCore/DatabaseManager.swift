@@ -645,6 +645,10 @@ public final class DatabaseManager: @unchecked Sendable {
             orderSQL = "b.created_at ASC"
         case .ratingDescending:
             orderSQL = "b.rating DESC, b.created_at DESC"
+        case .durationAscending:
+            orderSQL = "CASE WHEN b.duration_seconds IS NULL OR b.duration_seconds <= 0 THEN 1 ELSE 0 END ASC, b.duration_seconds ASC, b.created_at DESC"
+        case .durationDescending:
+            orderSQL = "CASE WHEN b.duration_seconds IS NULL OR b.duration_seconds <= 0 THEN 1 ELSE 0 END ASC, b.duration_seconds DESC, b.created_at DESC"
         case .titleAscending:
             orderSQL = "b.title COLLATE NOCASE ASC"
         case .domainAscending:

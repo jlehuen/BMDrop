@@ -749,9 +749,9 @@ struct BMDropCoreTestRunner {
             try? FileManager.default.removeItem(at: dir2)
         }
 
-        let b0 = try db1.saveBookmark(Bookmark(url: "https://example.org/0", title: "Zero", rating: -3))
-        let b3 = try db1.saveBookmark(Bookmark(url: "https://example.org/3", title: "Trois", rating: 3))
-        let b5 = try db1.saveBookmark(Bookmark(url: "https://example.org/5", title: "Cinq", rating: 99))
+        let b0 = try db1.saveBookmark(Bookmark(url: "https://example.org/0", title: "Zero", rating: -3, durationSeconds: nil))
+        let b3 = try db1.saveBookmark(Bookmark(url: "https://example.org/3", title: "Trois", rating: 3, durationSeconds: 600))
+        let b5 = try db1.saveBookmark(Bookmark(url: "https://example.org/5", title: "Cinq", rating: 99, durationSeconds: 120))
 
         try assertEqual(try db1.fetchBookmark(id: b0.id)?.rating, 0, "bornage min 0")
         try assertEqual(try db1.fetchBookmark(id: b3.id)?.rating, 3, "note 3")
@@ -759,6 +759,12 @@ struct BMDropCoreTestRunner {
 
         let sorted = try db1.fetchBookmarks(selection: .all, searchQuery: "", sortOrder: .ratingDescending)
         try assertEqual(sorted.map(\.rating), [5, 3, 0], "tri Mieux notés")
+
+        let byDurAsc = try db1.fetchBookmarks(selection: .all, searchQuery: "", sortOrder: .durationAscending)
+        try assertEqual(byDurAsc.map(\.durationSeconds), [120, 600, nil], "tri durée croissante (nil à la fin)")
+
+        let byDurDesc = try db1.fetchBookmarks(selection: .all, searchQuery: "", sortOrder: .durationDescending)
+        try assertEqual(byDurDesc.map(\.durationSeconds), [600, 120, nil], "tri durée décroissante (nil à la fin)")
 
         // Round-trip JSON export/import preserves ratings
         let jsonData = try ImportExportService.exportJSON(database: db1)

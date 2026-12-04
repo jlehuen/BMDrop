@@ -254,6 +254,9 @@ struct BookmarkInspectorView: View {
                     if !bookmark.author.isEmpty {
                         metaRow("Auteur / Chaîne", value: bookmark.author)
                     }
+                    if let dur = bookmark.formattedDuration {
+                        metaRow("Durée", value: dur)
+                    }
                     metaRow("Domaine", value: bookmark.domain)
                     metaRow("Ajouté", value: bookmark.createdAt.formatted(date: .abbreviated, time: .shortened))
                     metaRow("Vignette locale", value: bookmark.thumbnailFile ?? "Aucune")
@@ -313,19 +316,30 @@ struct BookmarkInspectorView: View {
                         .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1)
                 )
 
-            if bookmark.isYouTube {
-                HStack(spacing: 5) {
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 10, weight: .bold))
-                    Text("YouTube")
-                        .font(.system(size: 11, weight: .semibold))
+            HStack {
+                if bookmark.isYouTube {
+                    HStack(spacing: 5) {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 10, weight: .bold))
+                        Text("YouTube")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(Theme.youtubeRed.opacity(0.92), in: Capsule())
                 }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4)
-                .background(Theme.youtubeRed.opacity(0.92), in: Capsule())
-                .padding(10)
+                Spacer()
+                if let dur = bookmark.formattedDuration {
+                    Text(dur)
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Color.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                }
             }
+            .padding(10)
         }
     }
 

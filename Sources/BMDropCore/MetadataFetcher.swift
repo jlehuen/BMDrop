@@ -185,13 +185,25 @@ public struct MetadataFetcher: Sendable {
         )
     }
 
-    private func fetchYouTubeDurationSeconds(videoID: String) async -> Int? {
-        guard let url = URL(string: "https://www.youtube.com/watch?v=\(videoID)"),
-              let (data, response) = try? await session.data(from: url),
-              (response as? HTTPURLResponse)?.statusCode == 200 else {
+    public func fetchYouTubeDurationSeconds(videoID: String) async -> Int? {
+        guard let url = URL(string: "https://www.youtube.com/watch?v=\(videoID)") else {
             return nil
         }
-        let html = String(data: data.prefix(512 * 1024), encoding: .utf8) ?? ""
+        var request = URLRequest(url: url)
+        // Sans cookie de consentement, YouTube redirige les visiteurs européens vers
+        // consent.youtube.com qui ne contient aucune métadonnée de durée.
+        request.setValue("SOCS=CAI; CONSENT=YES+cb", forHTTPHeaderField: "Cookie")
+        request.setValue("fr-FR,fr;q=0.9,en;q=0.8", forHTTPHeaderField: "Accept-Language")
+
+        guard let (data, response) = try? await session.data(for: request),
+              let http = response as? HTTPURLResponse,
+              (200..<400).contains(http.statusCode),
+              !(http.url?.host?.lowercased().hasPrefix("consent.") ?? false) else {
+            return nil
+        }
+        let html = String(data: data.prefix(1536 * 1024), encoding: .utf8)
+            ?? String(data: data.prefix(1536 * 1024), encoding: .isoLatin1)
+            ?? ""
         return Self.parseYouTubeDurationSeconds(fromHTML: html)
     }
 

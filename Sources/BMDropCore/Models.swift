@@ -253,6 +253,8 @@ public enum BookmarkSortOrder: String, CaseIterable, Codable, Sendable {
     case newestFirst
     case oldestFirst
     case ratingDescending
+    case durationAscending
+    case durationDescending
     case titleAscending
     case domainAscending
 
@@ -261,6 +263,8 @@ public enum BookmarkSortOrder: String, CaseIterable, Codable, Sendable {
         case .newestFirst: return "Plus récents"
         case .oldestFirst: return "Plus anciens"
         case .ratingDescending: return "Mieux notés"
+        case .durationAscending: return "Durée (courtes → longues)"
+        case .durationDescending: return "Durée (longues → courtes)"
         case .titleAscending: return "Titre (A → Z)"
         case .domainAscending: return "Domaine (A → Z)"
         }

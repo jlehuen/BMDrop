@@ -60,7 +60,7 @@ BMDrop est un gestionnaire de signets natif et entièrement local :
 - Tags ajoutés uniquement par vous, triés par ordre alphabétique français ; liste repliable.
 - Sélection multiple (⌘-clic, ⇧-clic) et glisser-déposer vers une collection, un tag, Favoris, À regarder ou la Corbeille.
 - Évaluation de **0 à 5 étoiles** depuis le panneau de détail ou le menu contextuel (simple ou multi-sélection).
-- Trois vues (grille, liste détaillée, compacte) et tri par date, note (*Mieux notés*), titre ou domaine.
+- Trois vues (grille, liste détaillée, compacte) avec durée des vidéos et tri par date, note (*Mieux notés*), durée, titre ou domaine.
 
 ### Lecture, notes et téléchargement
 

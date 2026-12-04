@@ -242,15 +242,27 @@ struct BookmarkListRowView: View {
                 ThumbnailImageView(bookmark: bookmark, paths: state.paths)
                     .frame(width: 112, height: 68)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                if bookmark.isYouTube {
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 9))
-                        .foregroundStyle(.white)
-                        .padding(4)
-                        .background(Theme.youtubeRed.opacity(0.92), in: Circle())
-                        .padding(5)
+                HStack(spacing: 4) {
+                    if bookmark.isYouTube {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 9))
+                            .foregroundStyle(.white)
+                            .padding(4)
+                            .background(Theme.youtubeRed.opacity(0.92), in: Circle())
+                    }
+                    Spacer(minLength: 0)
+                    if let dur = bookmark.formattedDuration {
+                        Text(dur)
+                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(Color.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    }
                 }
+                .padding(5)
             }
+            .frame(width: 112, height: 68)
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
@@ -375,6 +387,14 @@ struct BookmarkCompactRowView: View {
                             .foregroundStyle(Color.accentColor)
                     }
                 }
+            }
+            if let dur = bookmark.formattedDuration {
+                Text(dur)
+                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1.5)
+                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
             }
             Text(bookmark.domain)
                 .font(.system(size: 11.5))
