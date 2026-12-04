@@ -1,0 +1,6 @@
+project: "BMDrop"
+version: "0.2.0"
+description: "Application native macOS de gestion locale de signets (type Raindrop.io) avec stockage SQLite, vignettes locales et intégration directe au menu Partager macOS (YouTube, Safari)."
+specs_dir: "specs"
+changes_dir: "changes"
+license: "GPL-3.0-only"

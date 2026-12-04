@@ -1,0 +1,10 @@
+.build/
+.build_native/
+.swiftpm/
+BMDrop.app/
+Resources/AppIcon_1024.png
+.DS_Store
+*.bak
+xcuserdata/
+DerivedData/
+*.xcuserstate
