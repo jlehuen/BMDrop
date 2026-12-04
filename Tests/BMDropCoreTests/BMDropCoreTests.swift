@@ -33,7 +33,10 @@ struct BMDropCoreTestRunner {
             ("Chaînes YouTube : détection des liens de chaîne et filtre", testYouTubeChannels),
             ("Suppression de tous les tags et resynchronisation FTS5", testDeleteAllTags),
             ("Import direct des favoris Chrome et Safari", testBrowserImport),
-            ("Extension navigateur : détection par profil et mise à jour du dossier", testBrowserExtension)
+            ("Extension navigateur : détection par profil et mise à jour du dossier", testBrowserExtension),
+            ("API locale /api/meta : arborescence triée et exclusion de Importés", testLocalMetaOrderedCollections),
+            ("Téléchargement vidéo HD : détection outils, versions ffmpeg et parsing yt-dlp", testVideoDownloader),
+            ("Évaluation par étoiles (0-5) : persistance SQLite, bornage, tri et JSON", testStarRating)
         ]
 
         var passed = 0
@@ -629,5 +632,138 @@ struct BMDropCoreTestRunner {
         try Data(#"{"name":"BMDrop","version":"1.1.0"}"#.utf8).write(to: bundled.appendingPathComponent("manifest.json"))
         try assertTrue(BrowserExtensionManager.refreshInstalledFolderIfNeeded(from: bundled, at: installed), "mise à jour")
         try assertTrue(BrowserExtensionManager.isInstalled(inProfile: profile), "toujours détectée après mise à jour")
+    }
+
+    static func testLocalMetaOrderedCollections() throws {
+        let importRoot = CollectionItem(id: "imp", name: "Importés")
+        let importBricolage = CollectionItem(id: "imp-bric", name: "Bricolage", parentId: "imp")
+        let importJazz = CollectionItem(id: "imp-jazz", name: "Jazz", parentId: "imp")
+        let importSub = CollectionItem(id: "imp-sub", name: "Chanteuses", parentId: "imp-jazz")
+
+        let bricolage = CollectionItem(id: "bric", name: "Bricolage")
+        let musique = CollectionItem(id: "mus", name: "Musique")
+        let jazz = CollectionItem(id: "jazz", name: "Jazz", parentId: "mus")
+        let classique = CollectionItem(id: "clas", name: "Classique", parentId: "mus")
+        let chanteuses = CollectionItem(id: "chant-f", name: "Chanteuses", parentId: "jazz")
+        let chanteurs = CollectionItem(id: "chant-m", name: "Chanteurs", parentId: "jazz")
+        let tech = CollectionItem(id: "tech", name: "Technologie")
+        let info = CollectionItem(id: "info", name: "Informatique", parentId: "tech")
+
+        // Input intentionally flat & unsorted
+        let dtos = LocalMetaResponse.orderedCollectionDTOs(from: [
+            chanteuses, importBricolage, tech, importRoot, jazz, importJazz,
+            bricolage, info, classique, importSub, musique, chanteurs
+        ])
+
+        let summary = dtos.map { "\($0.depth):\($0.name)" }
+        try assertEqual(summary, [
+            "0:Bricolage",
+            "0:Musique",
+            "1:Classique",
+            "1:Jazz",
+            "2:Chanteurs",
+            "2:Chanteuses",
+            "0:Technologie",
+            "1:Informatique"
+        ], "ordre hiérarchique sans Importés")
+
+        try assertTrue(!dtos.contains { $0.id.hasPrefix("imp") }, "aucune catégorie de Importés")
+    }
+
+    static func testVideoDownloader() throws {
+        // 1. FFmpeg version parsing & outdated detection
+        let legacyLine = "ffmpeg version git-2020-01-15-0dc0837 Copyright (c) 2000-2020 the FFmpeg developers"
+        let legacyVer = VideoDownloader.parseFFmpegVersion(from: legacyLine)
+        try assertEqual(legacyVer, "git-2020-01-15-0dc0837", "parse legacy ffmpeg")
+        try assertTrue(VideoDownloader.isFFmpegVersionOutdated(legacyVer ?? ""), "2020 ffmpeg flagged outdated")
+
+        let modernLine = "ffmpeg version 7.1 Copyright (c) 2000-2024 the FFmpeg developers"
+        let modernVer = VideoDownloader.parseFFmpegVersion(from: modernLine)
+        try assertEqual(modernVer, "7.1", "parse modern ffmpeg")
+        try assertTrue(!VideoDownloader.isFFmpegVersionOutdated(modernVer ?? ""), "ffmpeg 7.1 is current")
+
+        let v4Ver = VideoDownloader.parseFFmpegVersion(from: "ffmpeg version 4.4.2 Copyright")
+        try assertTrue(VideoDownloader.isFFmpegVersionOutdated(v4Ver ?? ""), "ffmpeg 4.4 flagged outdated")
+
+        // 2. Recommended Homebrew command
+        let envBothMissing = VideoDownloaderEnvironment(
+            ytdlp: ToolBinaryStatus(name: "yt-dlp", path: nil, version: nil),
+            ffmpeg: ToolBinaryStatus(name: "ffmpeg", path: nil, version: nil)
+        )
+        try assertEqual(envBothMissing.recommendedBrewCommand, "brew install yt-dlp ffmpeg", "both missing")
+
+        let envOutdatedFFmpeg = VideoDownloaderEnvironment(
+            ytdlp: ToolBinaryStatus(name: "yt-dlp", path: "/opt/homebrew/bin/yt-dlp", version: "2026.01.01"),
+            ffmpeg: ToolBinaryStatus(name: "ffmpeg", path: "/Users/test/bin/ffmpeg", version: "git-2020-01-15", isOutdated: true)
+        )
+        try assertEqual(envOutdatedFFmpeg.recommendedBrewCommand, "brew install ffmpeg", "outdated ffmpeg recommends brew install ffmpeg")
+
+        let envReady = VideoDownloaderEnvironment(
+            ytdlp: ToolBinaryStatus(name: "yt-dlp", path: "/opt/homebrew/bin/yt-dlp", version: "2026.01.01"),
+            ffmpeg: ToolBinaryStatus(name: "ffmpeg", path: "/opt/homebrew/bin/ffmpeg", version: "7.1", isOutdated: false)
+        )
+        try assertEqual(envReady.recommendedBrewCommand, nil, "ready env needs no install")
+
+        // 3. yt-dlp argument building
+        let outDir = URL(fileURLWithPath: "/tmp/bmdrop-dl", isDirectory: true)
+        let hdArgs = VideoDownloader.buildArguments(
+            url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            quality: .hd1080,
+            outputDirectory: outDir,
+            ffmpegPath: "/opt/homebrew/bin/ffmpeg"
+        )
+        try assertTrue(hdArgs.contains("--ffmpeg-location"), "ffmpeg location flag")
+        try assertTrue(hdArgs.contains("/opt/homebrew/bin"), "ffmpeg parent dir")
+        try assertTrue(hdArgs.contains("--merge-output-format"), "merge mp4")
+        try assertEqual(hdArgs.last, "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "url last")
+
+        let audioArgs = VideoDownloader.buildArguments(
+            url: "https://youtu.be/dQw4w9WgXcQ",
+            quality: .audioOnly,
+            outputDirectory: outDir,
+            ffmpegPath: nil
+        )
+        try assertTrue(audioArgs.contains("-x"), "extract audio")
+        try assertTrue(audioArgs.contains("m4a"), "audio m4a")
+
+        // 4. Progress & output line parsing
+        let prog = VideoDownloader.parseOutputLine("BMDROP_PROG| 42.5%| 5.2MiB/s|00:12")
+        try assertEqual(prog?.phase, .downloading, "downloading phase")
+        try assertEqual(prog?.fraction, 0.425, "fraction 42.5%")
+        try assertEqual(prog?.speedText, "5.2MiB/s", "speed")
+        try assertEqual(prog?.etaText, "00:12", "eta")
+
+        let merge = VideoDownloader.parseOutputLine("[Merger] Merging formats into \"video.mp4\"")
+        try assertEqual(merge?.phase, .merging, "merging phase")
+
+        let done = VideoDownloader.parseOutputLine("BMDROP_FILE|/tmp/bmdrop-dl/Test [abc].mp4")
+        try assertEqual(done?.phase, .finished, "finished phase")
+        try assertEqual(done?.outputPath, "/tmp/bmdrop-dl/Test [abc].mp4", "output path")
+    }
+
+    static func testStarRating() throws {
+        let (db1, dir1) = try makeTempDB()
+        let (db2, dir2) = try makeTempDB()
+        defer {
+            try? FileManager.default.removeItem(at: dir1)
+            try? FileManager.default.removeItem(at: dir2)
+        }
+
+        let b0 = try db1.saveBookmark(Bookmark(url: "https://example.org/0", title: "Zero", rating: -3))
+        let b3 = try db1.saveBookmark(Bookmark(url: "https://example.org/3", title: "Trois", rating: 3))
+        let b5 = try db1.saveBookmark(Bookmark(url: "https://example.org/5", title: "Cinq", rating: 99))
+
+        try assertEqual(try db1.fetchBookmark(id: b0.id)?.rating, 0, "bornage min 0")
+        try assertEqual(try db1.fetchBookmark(id: b3.id)?.rating, 3, "note 3")
+        try assertEqual(try db1.fetchBookmark(id: b5.id)?.rating, 5, "bornage max 5")
+
+        let sorted = try db1.fetchBookmarks(selection: .all, searchQuery: "", sortOrder: .ratingDescending)
+        try assertEqual(sorted.map(\.rating), [5, 3, 0], "tri Mieux notés")
+
+        // Round-trip JSON export/import preserves ratings
+        let jsonData = try ImportExportService.exportJSON(database: db1)
+        _ = try ImportExportService.importJSON(data: jsonData, into: db2)
+        let imported = try db2.fetchBookmarks(selection: .all, searchQuery: "", sortOrder: .ratingDescending)
+        try assertEqual(imported.map(\.rating), [5, 3, 0], "JSON round-trip rating")
     }
 }

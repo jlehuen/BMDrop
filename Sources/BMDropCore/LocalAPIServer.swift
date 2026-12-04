@@ -10,15 +10,25 @@ public struct IncomingBookmarkPayload: Codable, Sendable {
 }
 
 public struct LocalMetaResponse: Codable, Sendable {
-    public struct CollectionDTO: Codable, Sendable {
+    public struct CollectionDTO: Codable, Sendable, Equatable {
         public var id: String
         public var name: String
         public var colorHex: String
+        public var parentId: String?
+        public var depth: Int
 
-        public init(id: String, name: String, colorHex: String) {
+        public init(
+            id: String,
+            name: String,
+            colorHex: String,
+            parentId: String? = nil,
+            depth: Int = 0
+        ) {
             self.id = id
             self.name = name
             self.colorHex = colorHex
+            self.parentId = parentId
+            self.depth = depth
         }
     }
     public var collections: [CollectionDTO]
@@ -27,6 +37,81 @@ public struct LocalMetaResponse: Codable, Sendable {
     public init(collections: [CollectionDTO], tags: [String]) {
         self.collections = collections
         self.tags = tags
+    }
+
+    /// Builds a depth-first, hierarchically ordered list of regular collections for `/api/meta`,
+    /// strictly excluding the staging "Importés" (and legacy "Import") root and all of its descendants.
+    public static func orderedCollectionDTOs(from collections: [CollectionItem]) -> [CollectionDTO] {
+        let byId = Dictionary(uniqueKeysWithValues: collections.map { ($0.id, $0) })
+
+        let importRootIds = Set(
+            collections
+                .filter { $0.parentId == nil && WeblocCategorizer.isImportRootName($0.name) }
+                .map(\.id)
+        )
+
+        func isInsideImport(_ col: CollectionItem) -> Bool {
+            var cur: CollectionItem? = col
+            var hops = 0
+            while let node = cur, hops < 32 {
+                if importRootIds.contains(node.id) { return true }
+                cur = node.parentId.flatMap { byId[$0] }
+                hops += 1
+            }
+            return false
+        }
+
+        let regular = collections.filter { !isInsideImport($0) }
+        let regularIds = Set(regular.map(\.id))
+
+        let sortPredicate: (CollectionItem, CollectionItem) -> Bool = { a, b in
+            if a.sortOrder != b.sortOrder {
+                return a.sortOrder < b.sortOrder
+            }
+            let cmp = a.name.localizedCaseInsensitiveCompare(b.name)
+            if cmp != .orderedSame {
+                return cmp == .orderedAscending
+            }
+            return a.id < b.id
+        }
+
+        // Group children by parentId; any node whose parent does not exist in regular is treated as a root.
+        var childrenByParent: [String?: [CollectionItem]] = [:]
+        for col in regular {
+            let effectiveParentId = col.parentId.flatMap { regularIds.contains($0) ? $0 : nil }
+            childrenByParent[effectiveParentId, default: []].append(col)
+        }
+        for (key, list) in childrenByParent {
+            childrenByParent[key] = list.sorted(by: sortPredicate)
+        }
+
+        var result: [CollectionDTO] = []
+        var visited = Set<String>()
+
+        func visit(_ col: CollectionItem, depth: Int) {
+            guard !visited.contains(col.id) else { return }
+            visited.insert(col.id)
+            result.append(CollectionDTO(
+                id: col.id,
+                name: col.name,
+                colorHex: col.colorHex,
+                parentId: col.parentId,
+                depth: depth
+            ))
+            for child in (childrenByParent[col.id] ?? []) {
+                visit(child, depth: depth + 1)
+            }
+        }
+
+        for root in (childrenByParent[nil] ?? []) {
+            visit(root, depth: 0)
+        }
+        // Fallback for any disconnected cycle
+        for col in regular.sorted(by: sortPredicate) where !visited.contains(col.id) {
+            visit(col, depth: 0)
+        }
+
+        return result
     }
 }
 

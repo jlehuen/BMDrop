@@ -88,6 +88,8 @@ struct BookmarkInspectorView: View {
                     }
                     .buttonStyle(.bordered)
                     .tint(bookmark.isWatched ? .green : .secondary)
+
+                    videoDownloadControls
                 }
 
                 if !bookmark.isYouTube {
@@ -111,6 +113,34 @@ struct BookmarkInspectorView: View {
                 }
 
                 Divider()
+
+                // Évaluation (0 à 5 étoiles)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        fieldLabel("Évaluation")
+                        Spacer()
+                        Text(bookmark.rating > 0 ? "\(bookmark.rating) / 5" : "Non évalué")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    HStack(spacing: 6) {
+                        StarRatingPicker(rating: bookmark.rating) { newValue in
+                            state.setRating(bookmark, rating: newValue)
+                        }
+                        Spacer()
+                        if bookmark.rating > 0 {
+                            Button {
+                                state.setRating(bookmark, rating: 0)
+                            } label: {
+                                Text("Effacer")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Remettre l'évaluation à 0")
+                        }
+                    }
+                }
 
                 // Title & URL
                 VStack(alignment: .leading, spacing: 10) {
@@ -326,6 +356,88 @@ struct BookmarkInspectorView: View {
         tags = bm.tags
     }
 
+    @ViewBuilder
+    private var videoDownloadControls: some View {
+        let progress = state.downloadStates[bookmark.id]
+
+        if let progress, progress.phase == .starting || progress.phase == .downloading || progress.phase == .merging {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Text(downloadStatusText(for: progress))
+                        .font(.caption.weight(.medium))
+                        .lineLimit(1)
+                    Spacer()
+                    Button {
+                        state.cancelVideoDownload(bookmarkId: bookmark.id)
+                    } label: {
+                        Text("Annuler")
+                            .font(.caption)
+                            .foregroundStyle(Theme.dangerRed)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if let fraction = progress.fraction, progress.phase == .downloading {
+                    ProgressView(value: fraction)
+                        .progressViewStyle(.linear)
+                } else {
+                    ProgressView()
+                        .progressViewStyle(.linear)
+                }
+            }
+            .padding(8)
+            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        } else if let progress, progress.phase == .finished {
+            HStack(spacing: 6) {
+                Button {
+                    state.revealDownloadedFile(for: bookmark.id)
+                } label: {
+                    Label("Téléchargé ✓ — Révéler", systemImage: "folder")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .tint(.green)
+
+                Button {
+                    state.downloadingSheetBookmark = bookmark
+                } label: {
+                    Image(systemName: "arrow.down.circle")
+                }
+                .buttonStyle(.bordered)
+                .help("Télécharger à nouveau…")
+            }
+        } else {
+            Button {
+                state.downloadingSheetBookmark = bookmark
+            } label: {
+                Label("Télécharger la vidéo…", systemImage: "arrow.down.circle")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+        }
+    }
+
+    private func downloadStatusText(for progress: VideoDownloadProgress) -> String {
+        switch progress.phase {
+        case .starting:
+            return "Préparation du téléchargement…"
+        case .downloading:
+            let pct = progress.fraction.map { "\(Int(($0 * 100).rounded())) %" } ?? "…"
+            if let speed = progress.speedText {
+                return "Téléchargement \(pct) · \(speed)"
+            }
+            return "Téléchargement \(pct)"
+        case .merging:
+            return "Fusion vidéo + audio (FFmpeg)…"
+        case .finished:
+            return "Téléchargement terminé"
+        case .cancelled:
+            return "Annulé"
+        case .failed:
+            return progress.errorMessage ?? "Échec"
+        }
+    }
+
     private func addTagFromInput() {
         let pieces = newTagText
             .split(separator: ",")
@@ -354,6 +466,36 @@ struct BookmarkInspectorView: View {
         updated.mediaType = mediaType
         updated.tags = tags
         state.updateBookmark(updated)
+    }
+}
+
+/// Interactive 0–5 star rating picker (clicking the active star resets to 0).
+struct StarRatingPicker: View {
+    let rating: Int
+    let onChange: (Int) -> Void
+
+    @State private var hoveredStar: Int?
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(1...5, id: \.self) { star in
+                let activeLimit = hoveredStar ?? rating
+                let filled = star <= activeLimit
+                Button {
+                    let next = (star == rating) ? 0 : star
+                    onChange(next)
+                } label: {
+                    Image(systemName: filled ? "star.fill" : "star")
+                        .font(.system(size: 16))
+                        .foregroundStyle(filled ? Theme.favoriteAmber : Color.secondary.opacity(0.45))
+                }
+                .buttonStyle(.plain)
+                .onHover { isInside in
+                    hoveredStar = isInside ? star : (hoveredStar == star ? nil : hoveredStar)
+                }
+                .help(star == rating ? "Cliquer pour remettre à 0" : "Noter \(star) sur 5")
+            }
+        }
     }
 }
 

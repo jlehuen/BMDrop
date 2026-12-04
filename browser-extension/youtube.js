@@ -101,9 +101,15 @@
     const collections = (meta && meta.collections) ? meta.collections : [];
     const suggestedTags = (meta && meta.tags) ? meta.tags.slice(0, 8) : [];
 
+    const formatCollectionLabel = (c) => {
+      const depth = Number.isInteger(c.depth) && c.depth > 0 ? c.depth : 0;
+      if (depth === 0) return c.name;
+      return `${"\u00A0\u00A0".repeat(depth)}↳ ${c.name}`;
+    };
+
     const optionsHTML = [
       `<option value="">Non triés</option>`,
-      ...collections.map(c => `<option value="${escapeAttr(c.id)}">${escapeHTML(c.name)}</option>`)
+      ...collections.map(c => `<option value="${escapeAttr(c.id)}">${escapeHTML(formatCollectionLabel(c))}</option>`)
     ].join("");
 
     const chipsHTML = suggestedTags.length > 0

@@ -44,6 +44,7 @@ public struct Bookmark: Identifiable, Codable, Hashable, Sendable {
     public var isTrashed: Bool
     public var isBroken: Bool
     public var isWatched: Bool
+    public var rating: Int
     public var durationSeconds: Int?
     public var archivedText: String
     public var archivedAt: Date?
@@ -67,6 +68,7 @@ public struct Bookmark: Identifiable, Codable, Hashable, Sendable {
         isTrashed: Bool = false,
         isBroken: Bool = false,
         isWatched: Bool = false,
+        rating: Int = 0,
         durationSeconds: Int? = nil,
         archivedText: String = "",
         archivedAt: Date? = nil,
@@ -89,6 +91,7 @@ public struct Bookmark: Identifiable, Codable, Hashable, Sendable {
         self.isTrashed = isTrashed
         self.isBroken = isBroken
         self.isWatched = isWatched
+        self.rating = Self.clampedRating(rating)
         self.durationSeconds = durationSeconds
         self.archivedText = archivedText
         self.archivedAt = archivedAt
@@ -115,6 +118,44 @@ public struct Bookmark: Identifiable, Codable, Hashable, Sendable {
 
     public var hasOfflineArchive: Bool {
         !archivedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    public static func clampedRating(_ value: Int) -> Int {
+        min(max(value, 0), 5)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, url, title, excerpt, note, domain, author, mediaType,
+             collectionId, thumbnailFile, faviconFile, isFavorite, isTrashed,
+             isBroken, isWatched, rating, durationSeconds, archivedText,
+             archivedAt, tags, createdAt, updatedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        url = try c.decode(String.self, forKey: .url)
+        title = try c.decode(String.self, forKey: .title)
+        excerpt = try c.decodeIfPresent(String.self, forKey: .excerpt) ?? ""
+        note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
+        let decodedDomain = try c.decodeIfPresent(String.self, forKey: .domain) ?? ""
+        domain = decodedDomain.isEmpty ? Self.extractDomain(from: url) : decodedDomain
+        author = try c.decodeIfPresent(String.self, forKey: .author) ?? ""
+        mediaType = try c.decodeIfPresent(BookmarkMediaType.self, forKey: .mediaType) ?? .link
+        collectionId = try c.decodeIfPresent(String.self, forKey: .collectionId)
+        thumbnailFile = try c.decodeIfPresent(String.self, forKey: .thumbnailFile)
+        faviconFile = try c.decodeIfPresent(String.self, forKey: .faviconFile)
+        isFavorite = try c.decodeIfPresent(Bool.self, forKey: .isFavorite) ?? false
+        isTrashed = try c.decodeIfPresent(Bool.self, forKey: .isTrashed) ?? false
+        isBroken = try c.decodeIfPresent(Bool.self, forKey: .isBroken) ?? false
+        isWatched = try c.decodeIfPresent(Bool.self, forKey: .isWatched) ?? false
+        rating = Self.clampedRating(try c.decodeIfPresent(Int.self, forKey: .rating) ?? 0)
+        durationSeconds = try c.decodeIfPresent(Int.self, forKey: .durationSeconds)
+        archivedText = try c.decodeIfPresent(String.self, forKey: .archivedText) ?? ""
+        archivedAt = try c.decodeIfPresent(Date.self, forKey: .archivedAt)
+        tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
     }
 
     public static func extractDomain(from urlString: String) -> String {
@@ -211,6 +252,7 @@ public enum BookmarkViewMode: String, CaseIterable, Codable, Sendable {
 public enum BookmarkSortOrder: String, CaseIterable, Codable, Sendable {
     case newestFirst
     case oldestFirst
+    case ratingDescending
     case titleAscending
     case domainAscending
 
@@ -218,6 +260,7 @@ public enum BookmarkSortOrder: String, CaseIterable, Codable, Sendable {
         switch self {
         case .newestFirst: return "Plus récents"
         case .oldestFirst: return "Plus anciens"
+        case .ratingDescending: return "Mieux notés"
         case .titleAscending: return "Titre (A → Z)"
         case .domainAscending: return "Domaine (A → Z)"
         }

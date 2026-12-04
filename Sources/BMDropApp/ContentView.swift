@@ -23,14 +23,15 @@ struct ContentView: View {
                 .fill(Color(nsColor: .separatorColor))
                 .frame(height: 1 / displayScale)
 
-            HSplitView {
-                if showSidebar {
-                    SidebarView(state: state)
-                        .frame(minWidth: 205, idealWidth: 235, maxWidth: 290, maxHeight: .infinity)
-                        .background(SidebarMaterial())
-                }
+            HStack(spacing: 0) {
+                HSplitView {
+                    if showSidebar {
+                        SidebarView(state: state)
+                            .frame(minWidth: 205, idealWidth: 235, maxWidth: 290, maxHeight: .infinity)
+                            .background(SidebarMaterial())
+                    }
 
-                ZStack(alignment: .bottom) {
+                    ZStack(alignment: .bottom) {
                     mainBookmarkArea
 
                     VStack(spacing: 10) {
@@ -76,10 +77,15 @@ struct ContentView: View {
                 .onDrop(of: [.fileURL, .url, .plainText], isTargeted: $isDropTargeted) { providers in
                     handleDrop(providers: providers)
                 }
-                .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
-                .layoutPriority(1)
+                    .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
+                    .layoutPriority(1)
+                }
 
                 if state.showInspector {
+                    Rectangle()
+                        .fill(Color(nsColor: .separatorColor))
+                        .frame(width: 1 / displayScale)
+
                     Group {
                         if let selected = state.selectedBookmark {
                             BookmarkInspectorView(bookmark: selected, state: state)
@@ -91,7 +97,8 @@ struct ContentView: View {
                             )
                         }
                     }
-                    .frame(minWidth: 280, idealWidth: 325, maxWidth: 400, maxHeight: .infinity)
+                    .frame(width: 400)
+                    .frame(maxHeight: .infinity)
                 }
             }
         }
@@ -221,6 +228,9 @@ struct ContentView: View {
         }
         .sheet(item: $state.pendingWeblocDraft) { draft in
             WeblocImportSheet(draft: draft, state: state)
+        }
+        .sheet(item: $state.downloadingSheetBookmark) { bm in
+            VideoDownloadSheet(bookmark: bm, state: state)
         }
         .confirmationDialog(
             "Supprimer tous les tags ?",

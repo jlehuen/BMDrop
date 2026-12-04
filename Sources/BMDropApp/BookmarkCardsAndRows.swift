@@ -48,6 +48,10 @@ struct BookmarkCardView: View {
                     .padding(.top, 2)
                 }
 
+                if bookmark.rating > 0 {
+                    StarRatingBadge(rating: bookmark.rating, size: 10)
+                }
+
                 Spacer(minLength: 4)
 
                 HStack(spacing: 6) {
@@ -258,6 +262,9 @@ struct BookmarkListRowView: View {
                             .font(.caption2)
                             .foregroundStyle(Theme.favoriteAmber)
                     }
+                    if bookmark.rating > 0 {
+                        StarRatingBadge(rating: bookmark.rating, size: 9.5)
+                    }
                 }
 
                 if !bookmark.excerpt.isEmpty {
@@ -356,6 +363,9 @@ struct BookmarkCompactRowView: View {
                     .font(.caption2)
                     .foregroundStyle(Theme.favoriteAmber)
             }
+            if bookmark.rating > 0 {
+                StarRatingBadge(rating: bookmark.rating, size: 9.5)
+            }
             Spacer()
             if !bookmark.tags.isEmpty {
                 HStack(spacing: 4) {
@@ -453,6 +463,23 @@ struct FaviconView: View {
     }
 }
 
+/// Compact read-only star rating display for cards and rows.
+struct StarRatingBadge: View {
+    let rating: Int
+    let size: CGFloat
+
+    var body: some View {
+        HStack(spacing: 1.5) {
+            ForEach(1...5, id: \.self) { star in
+                Image(systemName: star <= rating ? "star.fill" : "star")
+                    .font(.system(size: size))
+                    .foregroundStyle(star <= rating ? Theme.favoriteAmber : Color.secondary.opacity(0.32))
+            }
+        }
+        .accessibilityLabel("Note \(rating) sur 5")
+    }
+}
+
 struct BookmarkContextMenu: View {
     let bookmark: Bookmark
     @Bindable var state: AppState
@@ -472,6 +499,18 @@ struct BookmarkContextMenu: View {
             }
             Button("Retirer des favoris (\(targetIds.count))") {
                 state.batchMarkFavorite(ids: targetIds, favorite: false)
+            }
+
+            Menu("Évaluation (\(targetIds.count))") {
+                Button("Aucune (0)") {
+                    state.batchSetRating(ids: targetIds, rating: 0)
+                }
+                Divider()
+                ForEach(1...5, id: \.self) { stars in
+                    Button(String(repeating: "★", count: stars)) {
+                        state.batchSetRating(ids: targetIds, rating: stars)
+                    }
+                }
             }
 
             if !state.collections.isEmpty && !bookmark.isTrashed {
@@ -521,9 +560,24 @@ struct BookmarkContextMenu: View {
             Button(bookmark.isFavorite ? "Retirer des favoris" : "Ajouter aux favoris") {
                 state.toggleFavorite(bookmark)
             }
+            Menu("Évaluation") {
+                Button(bookmark.rating == 0 ? "✓ Aucune (0)" : "Aucune (0)") {
+                    state.setRating(bookmark, rating: 0)
+                }
+                Divider()
+                ForEach(1...5, id: \.self) { stars in
+                    let starsStr = String(repeating: "★", count: stars)
+                    Button(bookmark.rating == stars ? "✓ \(starsStr)" : starsStr) {
+                        state.setRating(bookmark, rating: stars)
+                    }
+                }
+            }
             if bookmark.isYouTube || bookmark.mediaType == .video {
                 Button(bookmark.isWatched ? "Marquer à regarder" : "Marquer comme vu ✓") {
                     state.toggleWatched(bookmark)
+                }
+                Button("Télécharger la vidéo…") {
+                    state.downloadingSheetBookmark = bookmark
                 }
             }
             if !bookmark.isYouTube {

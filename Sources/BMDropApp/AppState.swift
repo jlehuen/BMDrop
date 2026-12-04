@@ -56,6 +56,7 @@ public final class AppState {
         }
     }
     public var quickLookBookmark: Bookmark?
+    public var downloadingSheetBookmark: Bookmark?
     public var pendingWeblocDraft: WeblocImportDraft?
 
     public var showInspector: Bool = true
@@ -70,6 +71,22 @@ public final class AppState {
 
     public var enrichingIds: Set<String> = []
     public var archivingIds: Set<String> = []
+    public var downloadStates: [String: VideoDownloadProgress] = [:]
+    public var downloaderEnvironment: VideoDownloaderEnvironment?
+    public var isInstallingYtdlp: Bool = false
+    public var isInstallingFFmpeg: Bool = false
+    public var toolInstallError: String?
+    public var downloadsDirectory: URL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads", isDirectory: true) {
+        didSet {
+            UserDefaults.standard.set(downloadsDirectory.path, forKey: "bmdrop.downloadsDirectory")
+        }
+    }
+    public var defaultDownloadQuality: VideoDownloadQuality = .hd1080 {
+        didSet {
+            UserDefaults.standard.set(defaultDownloadQuality.rawValue, forKey: "bmdrop.defaultDownloadQuality")
+        }
+    }
     public var isCheckingHealth: Bool = false
     public var healthCheckedCount: Int = 0
     public var healthTotalCount: Int = 0
@@ -84,6 +101,7 @@ public final class AppState {
     private var localAPIServer: LocalAPIServer?
     private var notificationObserver: NSObjectProtocol?
     private var toastTask: Task<Void, Never>?
+    private var downloadHandles: [String: VideoDownloadHandle] = [:]
 
     public var selectedBookmark: Bookmark? {
         guard let id = selectedBookmarkId else { return nil }
@@ -131,6 +149,15 @@ public final class AppState {
         let savedCollapsed = UserDefaults.standard.stringArray(forKey: "bmdrop.collapsedCollectionIds") ?? []
         self.collapsedCollectionIds = Set(savedCollapsed)
 
+        if let savedDownloadsPath = UserDefaults.standard.string(forKey: "bmdrop.downloadsDirectory"),
+           !savedDownloadsPath.isEmpty {
+            self.downloadsDirectory = URL(fileURLWithPath: savedDownloadsPath, isDirectory: true)
+        }
+        if let savedQualityRaw = UserDefaults.standard.string(forKey: "bmdrop.defaultDownloadQuality"),
+           let savedQuality = VideoDownloadQuality(rawValue: savedQualityRaw) {
+            self.defaultDownloadQuality = savedQuality
+        }
+
         ensureImportCollection()
         reloadAll()
         startListeningForExternalChanges()
@@ -145,7 +172,7 @@ public final class AppState {
                 let cols = (try? db.fetchCollections()) ?? []
                 let tags = (try? db.fetchTags()) ?? []
                 return LocalMetaResponse(
-                    collections: cols.map { .init(id: $0.id, name: $0.name, colorHex: $0.colorHex) },
+                    collections: LocalMetaResponse.orderedCollectionDTOs(from: cols),
                     tags: tags.map(\.name)
                 )
             },
@@ -311,6 +338,29 @@ public final class AppState {
         if updated > 0 {
             reloadAll()
             showToast("Tag #\(tag) appliqué (\(updated))")
+        }
+    }
+
+    public func setRating(_ bookmark: Bookmark, rating: Int) {
+        var copy = bookmark
+        copy.rating = Bookmark.clampedRating(rating)
+        updateBookmark(copy)
+    }
+
+    public func batchSetRating(ids: [String], rating: Int) {
+        let clamped = Bookmark.clampedRating(rating)
+        var updated = 0
+        for id in ids {
+            if var bm = try? database.fetchBookmark(id: id) {
+                bm.rating = clamped
+                _ = try? database.saveBookmark(bm)
+                updated += 1
+            }
+        }
+        if updated > 0 {
+            reloadAll()
+            let label = clamped == 0 ? "Évaluation retirée" : "Noté \(clamped)/5"
+            showToast(updated == 1 ? label : "\(label) (\(updated) signets)")
         }
     }
 
@@ -1222,6 +1272,160 @@ public final class AppState {
             errorMessage = error.localizedDescription
             return false
         }
+    }
+
+    // MARK: - Téléchargement vidéo HD (yt-dlp + ffmpeg)
+
+    public func refreshDownloaderEnvironment() {
+        Task.detached(priority: .utility) {
+            let env = VideoDownloader.detectEnvironment()
+            await MainActor.run { [weak self] in
+                self?.downloaderEnvironment = env
+            }
+        }
+    }
+
+    public func installManagedYtdlp() {
+        guard !isInstallingYtdlp else { return }
+        isInstallingYtdlp = true
+        toolInstallError = nil
+
+        Task {
+            do {
+                _ = try await VideoDownloader.installManagedYtdlp()
+                let env = await Task.detached(priority: .userInitiated) {
+                    VideoDownloader.detectEnvironment()
+                }.value
+                self.downloaderEnvironment = env
+                self.isInstallingYtdlp = false
+                self.showToast("yt-dlp installé (\(env.ytdlp.version ?? "OK"))")
+            } catch {
+                self.isInstallingYtdlp = false
+                self.toolInstallError = error.localizedDescription
+            }
+        }
+    }
+
+    public func installOrUpgradeFFmpeg() {
+        guard !isInstallingFFmpeg else { return }
+        isInstallingFFmpeg = true
+        toolInstallError = nil
+
+        Task {
+            do {
+                try await VideoDownloader.installOrUpgradeFFmpegViaHomebrew()
+                let env = await Task.detached(priority: .userInitiated) {
+                    VideoDownloader.detectEnvironment()
+                }.value
+                self.downloaderEnvironment = env
+                self.isInstallingFFmpeg = false
+                self.showToast("ffmpeg installé (\(env.ffmpeg.version ?? "OK"))")
+            } catch {
+                self.isInstallingFFmpeg = false
+                self.toolInstallError = error.localizedDescription
+            }
+        }
+    }
+
+    public func downloadVideo(
+        _ bookmark: Bookmark,
+        quality: VideoDownloadQuality? = nil,
+        outputDirectory: URL? = nil
+    ) {
+        let chosenQuality = quality ?? defaultDownloadQuality
+        let bookmarkId = bookmark.id
+        let url = bookmark.url
+        let targetDir = outputDirectory ?? downloadsDirectory
+
+        if let active = downloadStates[bookmarkId],
+           active.phase == .starting || active.phase == .downloading || active.phase == .merging {
+            return
+        }
+
+        let handle = VideoDownloadHandle()
+        downloadHandles[bookmarkId] = handle
+        downloadStates[bookmarkId] = VideoDownloadProgress(phase: .starting)
+
+        Task {
+            let env = await Task.detached(priority: .userInitiated) {
+                VideoDownloader.detectEnvironment()
+            }.value
+            self.downloaderEnvironment = env
+
+            guard env.ytdlp.isInstalled else {
+                self.downloadHandles.removeValue(forKey: bookmarkId)
+                self.downloadStates.removeValue(forKey: bookmarkId)
+                let cmd = env.recommendedBrewCommand ?? "brew install yt-dlp ffmpeg"
+                self.errorMessage = "yt-dlp n'est pas installé sur ce Mac. Ouvrez Réglages > Téléchargements ou exécutez dans le Terminal :\n\n\(cmd)"
+                return
+            }
+
+            if !env.ffmpeg.isInstalled {
+                self.showToast("ffmpeg absent : la qualité HD peut être limitée (installez-le via Réglages > Téléchargements)")
+            }
+
+            do {
+                let finalURL = try await VideoDownloader.download(
+                    url: url,
+                    quality: chosenQuality,
+                    outputDirectory: targetDir,
+                    handle: handle
+                ) { [weak self] progress in
+                    Task { @MainActor [weak self] in
+                        self?.downloadStates[bookmarkId] = progress
+                    }
+                }
+                self.downloadHandles.removeValue(forKey: bookmarkId)
+                self.downloadStates[bookmarkId] = VideoDownloadProgress(
+                    phase: .finished,
+                    fraction: 1.0,
+                    outputPath: finalURL.path
+                )
+                self.showToast("Téléchargé : \(finalURL.lastPathComponent)")
+            } catch VideoDownloadError.cancelled {
+                self.downloadHandles.removeValue(forKey: bookmarkId)
+                self.downloadStates.removeValue(forKey: bookmarkId)
+                self.showToast("Téléchargement annulé")
+            } catch {
+                self.downloadHandles.removeValue(forKey: bookmarkId)
+                self.downloadStates[bookmarkId] = VideoDownloadProgress(
+                    phase: .failed,
+                    errorMessage: error.localizedDescription
+                )
+                self.errorMessage = "Échec du téléchargement : \(error.localizedDescription)"
+            }
+        }
+    }
+
+    public func cancelVideoDownload(bookmarkId: String) {
+        downloadHandles[bookmarkId]?.cancel()
+        downloadHandles.removeValue(forKey: bookmarkId)
+        downloadStates.removeValue(forKey: bookmarkId)
+    }
+
+    public func revealDownloadedFile(for bookmarkId: String) {
+        guard let path = downloadStates[bookmarkId]?.outputPath else {
+            revealDownloadsDirectoryInFinder()
+            return
+        }
+        let url = URL(fileURLWithPath: path)
+        if FileManager.default.fileExists(atPath: url.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } else {
+            revealDownloadsDirectoryInFinder()
+        }
+    }
+
+    public func revealDownloadsDirectoryInFinder() {
+        try? FileManager.default.createDirectory(at: downloadsDirectory, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(downloadsDirectory)
+    }
+
+    public func copyToPasteboard(_ text: String, toast: String) {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(text, forType: .string)
+        showToast(toast)
     }
 
     // MARK: - Extension navigateur

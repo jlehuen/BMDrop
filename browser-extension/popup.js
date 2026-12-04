@@ -19,6 +19,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     // Ignore
   }
 
+  function formatCollectionLabel(col) {
+    const depth = Number.isInteger(col.depth) && col.depth > 0 ? col.depth : 0;
+    if (depth === 0) return col.name;
+    return `${"\u00A0\u00A0".repeat(depth)}↳ ${col.name}`;
+  }
+
   // Load live collections from BMDrop local API if running
   try {
     const resp = await fetch(`${API_BASE}/api/meta`);
@@ -27,7 +33,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       for (const col of (meta.collections || [])) {
         const opt = document.createElement("option");
         opt.value = col.id;
-        opt.textContent = col.name;
+        opt.textContent = formatCollectionLabel(col);
         colEl.appendChild(opt);
       }
     }

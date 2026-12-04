@@ -59,13 +59,15 @@ BMDrop est un gestionnaire de signets natif et entièrement local :
 - Collections imbriquées, avec couleur et icône (environ 150 symboles classés par thèmes) ; réorganisation par glisser-déposer.
 - Tags ajoutés uniquement par vous, triés par ordre alphabétique français ; liste repliable.
 - Sélection multiple (⌘-clic, ⇧-clic) et glisser-déposer vers une collection, un tag, Favoris, À regarder ou la Corbeille.
-- Trois vues (grille, liste détaillée, compacte) et tri par date, titre ou domaine.
+- Évaluation de **0 à 5 étoiles** depuis le panneau de détail ou le menu contextuel (simple ou multi-sélection).
+- Trois vues (grille, liste détaillée, compacte) et tri par date, note (*Mieux notés*), titre ou domaine.
 
-### Lecture et notes
+### Lecture, notes et téléchargement
 
 - Aperçu en fenêtre modale (Espace ou double-clic), déplaçable et redimensionnable.
 - Lecteur YouTube au format de la vidéo (16:9, ou 9:16 pour les Shorts).
 - Notes horodatées : ⌘T insère l'instant courant ; les pastilles `[MM:SS]` replacent la lecture.
+- **Téléchargement vidéo HD** via un dialogue dédié (*HD 1080p MP4*, *Qualité maximale 2K/4K/8K* ou *Audio seul M4A*) avec progression en direct, annulation et révélation dans le Finder. BMDrop vérifie `yt-dlp` et `ffmpeg` et propose de les installer ou mettre à jour en un clic.
 - Mode Lecture pour les articles, à partir d'une archive hors ligne du texte.
 
 ### Recherche et entretien
@@ -83,6 +85,7 @@ BMDrop est un gestionnaire de signets natif et entièrement local :
 - macOS 14 Sonoma ou plus récent.
 - Xcode 16+ ou les Command Line Tools avec Swift 6 (pour compiler).
 - Facultatif : [Ollama](https://ollama.com) pour le pré-classement des imports `.webloc`.
+- Facultatif : `yt-dlp` et `ffmpeg` pour le téléchargement vidéo HD (détectés et installables directement depuis BMDrop).
 
 ## Installation
 
@@ -179,7 +182,7 @@ Quand l'application est ouverte, elle répond sur `http://127.0.0.1:48321`. Elle
 
 | Méthode | Chemin | Rôle |
 |---|---|---|
-| `GET` | `/api/meta` | Collections (`id`, `name`, `colorHex`) et tags existants |
+| `GET` | `/api/meta` | Arborescence ordonnée des collections existantes (`id`, `name`, `colorHex`, `parentId`, `depth`, hors *Importés*) et tags |
 | `POST` | `/api/bookmarks` | Crée ou met à jour un signet (corps JSON) |
 | `GET` | `/embed/youtube?v=<id>` | Page du lecteur YouTube utilisée par l'aperçu |
 
@@ -203,6 +206,7 @@ Par défaut, tout est stocké dans `~/Library/Application Support/BMDrop/` (modi
 | `thumbnails/` | Vignettes téléchargées |
 | `favicons/` | Icônes des sites |
 | `browser-extension/` | Copie de l'extension préparée pour les navigateurs |
+| `bin/` | Binaire officiel `yt-dlp` téléchargé à la demande par BMDrop |
 
 **Sauvegarde.** *Réglages > Import / Export > Exporter en JSON* produit une sauvegarde complète, réimportable :
 
@@ -230,13 +234,14 @@ BMDrop ne collecte rien et n'envoie vos signets nulle part. L'application se con
 | Requêtes `HEAD` / `GET` vers vos liens | Vérification des liens morts, à votre demande |
 | `youtube.com/embed`, `youtube.com/iframe_api` | Lecture d'une vidéo dans l'aperçu |
 | `127.0.0.1:11434` (Ollama) | Pré-classement IA facultatif, entièrement local |
+| `github.com/yt-dlp/yt-dlp` | Téléchargement du binaire officiel `yt-dlp`, uniquement à votre demande |
 
 ## Architecture
 
 | Module | Rôle |
 |---|---|
-| `Sources/BMDropCore/` | Bibliothèque sans interface : modèles, base SQLite (`DatabaseManager`), métadonnées et YouTube (`MetadataFetcher`), import / export, import des navigateurs (`BrowserBookmarkImporter`), extension navigateur (`BrowserExtensionManager`), chaînes YouTube, `.webloc` et IA locale, micro-API (`LocalAPIServer`) |
-| `Sources/BMDropApp/` | Application SwiftUI : état (`AppState`), barre latérale, cartes, panneau de détail, aperçu, feuilles, réglages, manuel |
+| `Sources/BMDropCore/` | Bibliothèque sans interface : modèles, base SQLite (`DatabaseManager`), métadonnées et YouTube (`MetadataFetcher`), téléchargement HD (`VideoDownloader`), import / export, import des navigateurs (`BrowserBookmarkImporter`), extension navigateur (`BrowserExtensionManager`), chaînes YouTube, `.webloc` et IA locale, micro-API (`LocalAPIServer`) |
+| `Sources/BMDropApp/` | Application SwiftUI : état (`AppState`), barre latérale, cartes, panneau de détail, aperçu, dialogue de téléchargement (`VideoDownloadSheet`), feuilles, réglages, manuel |
 | `Sources/BMDropShare/` | Extension *Partager* (sandboxée), qui transmet le lien à l'application par `bmdrop://add` |
 | `browser-extension/` | Extension Manifest V3 pour Brave / Chrome, embarquée dans l'application |
 | `Tests/BMDropCoreTests/` | Tests unitaires du module `BMDropCore` |
@@ -268,7 +273,10 @@ Les tests couvrent notamment :
 - la suppression d'un tag et de tous les tags ;
 - la détection des chaînes YouTube ;
 - l'import des favoris Chrome et Safari ;
-- la détection de l'extension navigateur.
+- la détection de l'extension navigateur ;
+- l'arborescence hiérarchique de `/api/meta` (exclusion de *Importés*) ;
+- la détection `yt-dlp` / `ffmpeg`, les arguments et le parsing de progression ;
+- l'évaluation 0–5 étoiles (persistance SQLite, bornage, tri et round-trip JSON).
 
 Les évolutions suivent un cycle [OpenSpec](openspec/) :
 

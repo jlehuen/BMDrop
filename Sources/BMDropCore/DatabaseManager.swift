@@ -86,7 +86,8 @@ public final class DatabaseManager: @unchecked Sendable {
                 archived_text TEXT NOT NULL DEFAULT '',
                 archived_at REAL,
                 created_at REAL NOT NULL,
-                updated_at REAL NOT NULL
+                updated_at REAL NOT NULL,
+                rating INTEGER NOT NULL DEFAULT 0
             );
 
             CREATE TABLE IF NOT EXISTS tags (
@@ -142,6 +143,9 @@ public final class DatabaseManager: @unchecked Sendable {
         if !existingCols.contains("archived_at") {
             try executeRaw("ALTER TABLE bookmarks ADD COLUMN archived_at REAL;")
         }
+        if !existingCols.contains("rating") {
+            try executeRaw("ALTER TABLE bookmarks ADD COLUMN rating INTEGER NOT NULL DEFAULT 0;")
+        }
 
         let ftsCols = try tableColumns("bookmarks_fts")
         if !ftsCols.contains("archived_text") {
@@ -182,7 +186,7 @@ public final class DatabaseManager: @unchecked Sendable {
             SELECT id, url, title, excerpt, note, domain, author, media_type,
                    collection_id, thumbnail_file, favicon_file, is_favorite, is_trashed,
                    is_broken, is_watched, duration_seconds, archived_text, archived_at,
-                   created_at, updated_at
+                   created_at, updated_at, rating
             FROM bookmarks;
         """)
         defer { sqlite3_finalize(stmt) }
@@ -372,7 +376,7 @@ public final class DatabaseManager: @unchecked Sendable {
             SELECT id, url, title, excerpt, note, domain, author, media_type,
                    collection_id, thumbnail_file, favicon_file, is_favorite, is_trashed,
                    is_broken, is_watched, duration_seconds, archived_text, archived_at,
-                   created_at, updated_at
+                   created_at, updated_at, rating
             FROM bookmarks
             WHERE url = ?
             LIMIT 1;
@@ -392,7 +396,7 @@ public final class DatabaseManager: @unchecked Sendable {
             SELECT id, url, title, excerpt, note, domain, author, media_type,
                    collection_id, thumbnail_file, favicon_file, is_favorite, is_trashed,
                    is_broken, is_watched, duration_seconds, archived_text, archived_at,
-                   created_at, updated_at
+                   created_at, updated_at, rating
             FROM bookmarks
             WHERE id = ?
             LIMIT 1;
@@ -415,6 +419,7 @@ public final class DatabaseManager: @unchecked Sendable {
             item.domain = Bookmark.extractDomain(from: item.url)
         }
         item.tags = normalizeTags(item.tags)
+        item.rating = Bookmark.clampedRating(item.rating)
 
         try executeRaw("BEGIN IMMEDIATE TRANSACTION;")
         do {
@@ -423,9 +428,9 @@ public final class DatabaseManager: @unchecked Sendable {
                     id, url, title, excerpt, note, domain, author, media_type,
                     collection_id, thumbnail_file, favicon_file, is_favorite, is_trashed,
                     is_broken, is_watched, duration_seconds, archived_text, archived_at,
-                    created_at, updated_at
+                    created_at, updated_at, rating
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     url = excluded.url,
                     title = excluded.title,
@@ -444,7 +449,8 @@ public final class DatabaseManager: @unchecked Sendable {
                     duration_seconds = excluded.duration_seconds,
                     archived_text = excluded.archived_text,
                     archived_at = excluded.archived_at,
-                    updated_at = excluded.updated_at;
+                    updated_at = excluded.updated_at,
+                    rating = excluded.rating;
             """
             let stmt = try prepare(sql)
             defer { sqlite3_finalize(stmt) }
@@ -477,6 +483,7 @@ public final class DatabaseManager: @unchecked Sendable {
             }
             sqlite3_bind_double(stmt, 19, item.createdAt.timeIntervalSince1970)
             sqlite3_bind_double(stmt, 20, item.updatedAt.timeIntervalSince1970)
+            sqlite3_bind_int(stmt, 21, Int32(item.rating))
 
             guard sqlite3_step(stmt) == SQLITE_DONE else {
                 throw DatabaseError.executeFailed(currentError())
@@ -636,6 +643,8 @@ public final class DatabaseManager: @unchecked Sendable {
             orderSQL = "b.created_at DESC"
         case .oldestFirst:
             orderSQL = "b.created_at ASC"
+        case .ratingDescending:
+            orderSQL = "b.rating DESC, b.created_at DESC"
         case .titleAscending:
             orderSQL = "b.title COLLATE NOCASE ASC"
         case .domainAscending:
@@ -647,7 +656,7 @@ public final class DatabaseManager: @unchecked Sendable {
             SELECT b.id, b.url, b.title, b.excerpt, b.note, b.domain, b.author, b.media_type,
                    b.collection_id, b.thumbnail_file, b.favicon_file, b.is_favorite, b.is_trashed,
                    b.is_broken, b.is_watched, b.duration_seconds, b.archived_text, b.archived_at,
-                   b.created_at, b.updated_at
+                   b.created_at, b.updated_at, b.rating
             FROM bookmarks b
             \(joins)
             \(whereSQL)
@@ -853,6 +862,7 @@ public final class DatabaseManager: @unchecked Sendable {
             isTrashed: sqlite3_column_int(stmt, 12) != 0,
             isBroken: sqlite3_column_int(stmt, 13) != 0,
             isWatched: sqlite3_column_int(stmt, 14) != 0,
+            rating: Bookmark.clampedRating(Int(sqlite3_column_int(stmt, 20))),
             durationSeconds: duration,
             archivedText: columnString(stmt, index: 16),
             archivedAt: archivedAt,

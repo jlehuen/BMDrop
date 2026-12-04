@@ -18,13 +18,18 @@ struct SettingsView: View {
                     Label("Import / Export", systemImage: "arrow.up.arrow.down.circle")
                 }
 
+            downloadsTab
+                .tabItem {
+                    Label("Téléchargements", systemImage: "arrow.down.circle")
+                }
+
             shareGuideTab
                 .tabItem {
                     Label("Partage YouTube", systemImage: "square.and.arrow.up")
                 }
         }
         .padding(20)
-        .frame(width: 540, height: 360)
+        .frame(width: 560, height: 400)
     }
 
     private var storageTab: some View {
@@ -139,6 +144,201 @@ struct SettingsView: View {
             .buttonStyle(.bordered)
 
             Spacer()
+        }
+    }
+
+    private var downloadsTab: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Téléchargement vidéo HD")
+                .font(.headline)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Dossier de destination")
+                    .font(.subheadline.weight(.medium))
+
+                Label(state.downloadsDirectory.path, systemImage: "folder.fill")
+                    .font(.system(size: 12, design: .monospaced))
+                    .textSelection(.enabled)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+
+                HStack(spacing: 10) {
+                    Button("Choisir un dossier…") {
+                        chooseDownloadsFolder()
+                    }
+                    .buttonStyle(.borderedProminent)
+
+                    Button("Révéler dans le Finder") {
+                        state.revealDownloadsDirectoryInFinder()
+                    }
+                    .buttonStyle(.bordered)
+
+                    Spacer()
+
+                    Picker("Qualité par défaut", selection: $state.defaultDownloadQuality) {
+                        ForEach(VideoDownloadQuality.allCases) { q in
+                            Text(q.label).tag(q)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 210)
+                    .help(VideoDownloadQuality.combinedHelpText)
+
+                    Image(systemName: "info.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .help(VideoDownloadQuality.combinedHelpText)
+                }
+            }
+
+            Divider()
+
+            HStack {
+                Text("Outils externes (yt-dlp & ffmpeg)")
+                    .font(.subheadline.weight(.medium))
+                Spacer()
+                Button {
+                    state.refreshDownloaderEnvironment()
+                } label: {
+                    Label("Réactualiser", systemImage: "arrow.clockwise")
+                        .font(.caption)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+
+            if let env = state.downloaderEnvironment {
+                VStack(alignment: .leading, spacing: 8) {
+                    toolStatusRow(env.ytdlp, requiredNote: "requis pour télécharger les vidéos") {
+                        if state.isInstallingYtdlp {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Button(env.ytdlp.isInstalled ? "Mettre à jour" : "Télécharger") {
+                                state.installManagedYtdlp()
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                        }
+                    }
+
+                    toolStatusRow(env.ffmpeg, requiredNote: "requis pour la fusion vidéo/audio en HD MP4") {
+                        if !env.ffmpeg.isInstalled || env.ffmpeg.isOutdated {
+                            if state.isInstallingFFmpeg {
+                                ProgressView()
+                                    .controlSize(.small)
+                            } else if env.hasHomebrew {
+                                Button(env.ffmpeg.isInstalled ? "Mettre à jour" : "Installer") {
+                                    state.installOrUpgradeFFmpeg()
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                        }
+                    }
+                }
+
+                if let err = state.toolInstallError {
+                    Text(err)
+                        .font(.caption)
+                        .foregroundStyle(Theme.dangerRed)
+                }
+
+                if let brewCmd = env.recommendedBrewCommand, !env.hasHomebrew {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Commande d'installation manuelle (Homebrew) :")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        HStack(spacing: 8) {
+                            Text(brewCmd)
+                                .font(.system(size: 12, design: .monospaced))
+                                .textSelection(.enabled)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+
+                            Button("Copier") {
+                                state.copyToPasteboard(brewCmd, toast: "Commande Homebrew copiée")
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                        }
+                    }
+                    .padding(10)
+                    .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                }
+            } else {
+                ProgressView("Détection de yt-dlp et ffmpeg…")
+                    .controlSize(.small)
+            }
+
+            Spacer()
+        }
+        .onAppear {
+            state.refreshDownloaderEnvironment()
+        }
+    }
+
+    @ViewBuilder
+    private func toolStatusRow<Action: View>(
+        _ status: ToolBinaryStatus,
+        requiredNote: String,
+        @ViewBuilder action: () -> Action
+    ) -> some View {
+        HStack(spacing: 8) {
+            if !status.isInstalled {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+            } else if status.isOutdated {
+                Image(systemName: "exclamationmark.circle.fill")
+                    .foregroundStyle(.orange)
+            } else {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+            }
+
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Text(status.name)
+                        .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                    if let version = status.version {
+                        Text(version)
+                            .font(.caption)
+                            .foregroundStyle(status.isOutdated ? .orange : .secondary)
+                    } else if !status.isInstalled {
+                        Text("Non installé — \(requiredNote)")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                    if status.isOutdated {
+                        Text("(version ancienne)")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.orange)
+                    }
+                }
+                if let path = status.path {
+                    Text(path)
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            Spacer()
+            action()
+        }
+    }
+
+    private func chooseDownloadsFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.directoryURL = state.downloadsDirectory
+        panel.prompt = "Utiliser ce dossier"
+        if panel.runModal() == .OK, let url = panel.url {
+            state.downloadsDirectory = url
         }
     }
 
