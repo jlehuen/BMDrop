@@ -8,8 +8,37 @@ BUNDLE_ID="fr.lehuen.bmdrop"
 SHARE_NAME="BMDropShare"
 SHARE_BUNDLE_ID="${BUNDLE_ID}.share"
 
+# Parse CLI flags (--install, --release)
+DO_INSTALL=false
+DO_RELEASE=false
+for arg in "$@"; do
+    case "$arg" in
+        --install) DO_INSTALL=true ;;
+        --release) DO_RELEASE=true ;;
+        -h|--help)
+            echo "Usage: $0 [--install] [--release]"
+            echo "  --install   Install build/${APP_NAME}.app into /Applications"
+            echo "  --release   Create build/${APP_NAME}-<version>-<arch>.zip archive"
+            exit 0
+            ;;
+        *)
+            echo "Option inconnue : $arg" >&2
+            exit 1
+            ;;
+    esac
+done
+
+# Resolve marketing version from VERSION file and build number from Git commit count
+if [ -f "${SCRIPT_DIR}/VERSION" ]; then
+    APP_VERSION=$(tr -d '[:space:]' < "${SCRIPT_DIR}/VERSION")
+else
+    APP_VERSION="0.0.0"
+fi
+BUILD_NUMBER=$(git -C "${SCRIPT_DIR}" rev-list --count HEAD 2>/dev/null || echo "1")
+
 BUILD_DIR="${SCRIPT_DIR}/.build_native"
-APP_BUNDLE="${SCRIPT_DIR}/${APP_NAME}.app"
+RELEASE_DIR="${SCRIPT_DIR}/build"
+APP_BUNDLE="${RELEASE_DIR}/${APP_NAME}.app"
 CONTENTS_DIR="${APP_BUNDLE}/Contents"
 MACOS_DIR="${CONTENTS_DIR}/MacOS"
 RESOURCES_DIR="${CONTENTS_DIR}/Resources"
@@ -19,9 +48,11 @@ SHARE_CONTENTS="${SHARE_APPEX}/Contents"
 SHARE_MACOS="${SHARE_CONTENTS}/MacOS"
 
 SDK_PATH=$(xcrun --show-sdk-path)
-TARGET_TRIPLE="$(uname -m)-apple-macosx14.0"
+ARCH=$(uname -m)
+TARGET_TRIPLE="${ARCH}-apple-macosx14.0"
 
-mkdir -p "${BUILD_DIR}"
+mkdir -p "${BUILD_DIR}" "${RELEASE_DIR}"
+echo "🚀 Build ${APP_NAME} v${APP_VERSION} (build ${BUILD_NUMBER}, ${ARCH})"
 
 echo "🔨 1/4 Compilation du module BMDropCore..."
 swiftc \
@@ -102,9 +133,9 @@ cat <<EOF > "${CONTENTS_DIR}/Info.plist"
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>${APP_VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>${BUILD_NUMBER}</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>NSHighResolutionCapable</key>
@@ -171,9 +202,9 @@ cat <<EOF > "${SHARE_CONTENTS}/Info.plist"
     <key>CFBundlePackageType</key>
     <string>XPC!</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>${APP_VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>${BUILD_NUMBER}</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>NSExtension</key>
@@ -223,9 +254,17 @@ pluginkit -a "${SHARE_APPEX}" || true
 pluginkit -e use -i "${SHARE_BUNDLE_ID}" || true
 
 touch "${APP_BUNDLE}"
-echo "✅ ${APP_NAME}.app généré avec succès : ${APP_BUNDLE}"
+echo "✅ ${APP_NAME}.app v${APP_VERSION} (build ${BUILD_NUMBER}) généré : ${APP_BUNDLE}"
 
-if [ "${1:-}" = "--install" ]; then
+if [ "${DO_RELEASE}" = true ]; then
+    RELEASE_ZIP="${RELEASE_DIR}/${APP_NAME}-${APP_VERSION}-${ARCH}.zip"
+    rm -f "${RELEASE_ZIP}"
+    echo "🗜️ Création de l'archive release : ${RELEASE_ZIP}..."
+    ditto -c -k --sequesterRsrc --keepParent "${APP_BUNDLE}" "${RELEASE_ZIP}"
+    echo "✅ Archive release prête : ${RELEASE_ZIP}"
+fi
+
+if [ "${DO_INSTALL}" = true ]; then
     echo "📥 Installation dans /Applications/${APP_NAME}.app..."
     osascript -e 'tell application "BMDrop" to quit' 2>/dev/null || true
     sleep 0.3

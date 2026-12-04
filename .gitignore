@@ -1,6 +1,7 @@
 .build/
 .build_native/
 .swiftpm/
+build/
 BMDrop.app/
 Resources/AppIcon_1024.png
 .DS_Store

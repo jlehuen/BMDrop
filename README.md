@@ -237,8 +237,9 @@ Choix techniques :
 
 ```bash
 ./run_tests.sh             # compile BMDropCore et exécute les tests unitaires
-./build_app.sh             # compile BMDrop.app et BMDropShare.appex localement
+./build_app.sh             # compile build/BMDrop.app et BMDropShare.appex
 ./build_app.sh --install   # compile et installe dans /Applications
+./build_app.sh --release   # compile et génère build/BMDrop-<version>-<arch>.zip
 ```
 
 Les tests couvrent notamment :
