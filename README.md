@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshot.png" alt="Fenêtre principale de BMDrop" width="900">
+  <img src="docs/screenshot_1.png" alt="Fenêtre principale de BMDrop" width="900">
 </p>
 
 <br>
@@ -141,6 +141,21 @@ macOS protège les signets de Safari. Pour les importer, autorisez BMDrop dans *
 | Afficher / masquer la barre latérale | ⌃⌘S |
 | Naviguer dans la barre latérale | ↑ ↓ ← → |
 | Manuel | ⌘? |
+
+## Classement automatique par IA
+
+BMDrop intègre une fenêtre d'importation dédiée aux dossiers de raccourcis `.webloc` (et `.url`), déclenchée par glisser-déposer ou par **Fichier > Importer un dossier `.webloc`…** (⇧⌘I). Elle s'appuie sur un modèle de langage local via [Ollama](https://ollama.com) pour pré-classer des dizaines ou des centaines de liens sans rien envoyer sur Internet.
+
+<p align="center">
+  <img src="docs/screenshot_2.png" alt="Fenêtre d'importation de dossier .webloc avec pré-classement et déduction de catégories par IA locale" width="800">
+</p>
+
+Ce qui distingue ce pré-classement :
+
+- **Respect de votre organisation existante** : BMDrop transmet au modèle l'arborescence de vos collections (avec des exemples de titres) afin qu'il range en priorité les liens dans vos catégories actuelles.
+- **Déduction automatique de nouvelles catégories** : lorsque des liens ne correspondent à aucune de vos collections, l'IA propose de nouvelles catégories thématiques, affichées en pastilles en haut de la fenêtre et marquées d'un badge *Nouvelle* dans la colonne de gauche.
+- **Contrôle complet avant import** : vous choisissez le modèle Ollama (par exemple `qwen2.5:7b`), filtrez par catégorie, cochez ou décochez les liens (avec détection des doublons), renommez, fusionnez ou créez vos propres catégories, et pouvez inspecter le prompt envoyé ainsi que la réponse JSON brute via le bouton **Prompt**.
+- **Sas de rangement sans risque** : l'import place les liens dans des sous-collections sous **Importés**, sans modifier vos collections existantes tant que vous ne les avez pas validées ou déplacées.
 
 ## Intégrations
 
